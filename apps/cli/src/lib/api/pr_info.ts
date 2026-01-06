@@ -1,7 +1,6 @@
 import { API_ROUTES } from '@withgraphite/graphite-cli-routes';
-
-import t from '@withgraphite/retype';
 import { execFileSync } from 'child_process';
+import t from '@withgraphite/retype';
 
 type TBranchNameWithPrNumber = {
   branchName: string;
@@ -12,19 +11,66 @@ export type TPRInfoToUpsert = t.UnwrapSchemaMap<
   typeof API_ROUTES.pullRequestInfo.response
 >['prs'];
 
+type TGhPrResponse = {
+  state: TPRInfoToUpsert[0]['state'];
+  url: string;
+  title: string;
+  body: string;
+  number: number;
+  headRefName: string;
+  baseRefName: string;
+  reviewDecision?: TPRInfoToUpsert[0]['reviewDecision'];
+  isDraft?: boolean;
+};
+
+type TGhPrFetcher = (
+  identifier: string
+) => TGhPrResponse | Promise<TGhPrResponse>;
+
+const defaultGhPrFetcher: TGhPrFetcher = (identifier: string) =>
+  JSON.parse(
+    execFileSync('gh', [
+      'pr',
+      'view',
+      identifier,
+      '--json',
+      'state,url,title,body,number,headRefName,baseRefName,reviewDecision,isDraft',
+    ]).toString()
+  );
+
+let ghPrFetcher: TGhPrFetcher = defaultGhPrFetcher;
+
+export function __setGhPrFetcherForTesting(fetcher?: TGhPrFetcher): void {
+  ghPrFetcher = fetcher ?? defaultGhPrFetcher;
+}
+
+async function fetchPr(identifier: string): Promise<TGhPrResponse> {
+  return ghPrFetcher(identifier);
+}
+
+function getPrInfoFromResponse(pr: TGhPrResponse): TPRInfoToUpsert[0] {
+  return {
+    ...pr,
+    isDraft: pr.isDraft || false,
+    prNumber: pr.number,
+    reviewDecision: pr.reviewDecision || undefined,
+  };
+}
+
 export async function getPrInfoForBranches(
   branchNamesWithExistingPrInfo: TBranchNameWithPrNumber[]
 ): Promise<TPRInfoToUpsert> {
   // We sync branches without existing PR info by name.  For branches
-  // that are already associated with a PR, we only sync if both the
-  // the associated PR (keyed by number) if the name matches the headRef.
+  // that are already associated with a PR, we sync by number and also
+  // re-sync by branch name if the stored PR is no longer open (or the
+  // head ref changed) so that new PRs for the same branch are detected.
 
-  const branchesWithoutPrInfo = new Set<string>();
+  const branchesRequiringHeadLookup = new Set<string>();
   const existingPrInfo = new Map<number, string>();
 
   branchNamesWithExistingPrInfo.forEach((branch) => {
     if (branch?.prNumber === undefined) {
-      branchesWithoutPrInfo.add(branch.branchName);
+      branchesRequiringHeadLookup.add(branch.branchName);
     } else {
       existingPrInfo.set(branch.prNumber, branch.branchName);
     }
@@ -33,27 +79,33 @@ export async function getPrInfoForBranches(
   try {
     const response: TPRInfoToUpsert = [];
 
-    // Gh CLI allows for looking up by pr number of branch name
-    for (const prId of [...existingPrInfo.keys(), ...branchesWithoutPrInfo]) {
+    for (const [prNumber, branchName] of existingPrInfo.entries()) {
       try {
-        const pr = await JSON.parse(
-          execFileSync('gh', [
-            'pr',
-            'view',
-            `${prId}`,
-            '--json',
-            'state,url,title,body,number,headRefName,baseRefName,reviewDecision,isDraft',
-          ]).toString()
-        );
+        const prInfo = getPrInfoFromResponse(await fetchPr(`${prNumber}`));
 
-        pr.prNumber = pr.number;
-        delete pr.number;
+        response.push(prInfo);
 
-        if (pr.reviewDecision === '') {
-          pr.reviewDecision = undefined;
+        if (prInfo.state !== 'OPEN' || prInfo.headRefName !== branchName) {
+          branchesRequiringHeadLookup.add(branchName);
+        }
+      } catch (error) {
+        if (
+          error instanceof Error &&
+          error.message.includes('no pull requests found')
+        ) {
+          branchesRequiringHeadLookup.add(branchName);
+          continue;
         }
 
-        response.push(pr);
+        throw error;
+      }
+    }
+
+    for (const branchName of branchesRequiringHeadLookup) {
+      try {
+        const prInfo = getPrInfoFromResponse(await fetchPr(branchName));
+
+        response.push(prInfo);
       } catch (error) {
         if (
           error instanceof Error &&
@@ -70,9 +122,7 @@ export async function getPrInfoForBranches(
       const branchNameIfAssociated = existingPrInfo.get(pr.prNumber);
 
       const shouldAssociatePrWithBranch =
-        !branchNameIfAssociated &&
-        pr.state === 'OPEN' &&
-        branchesWithoutPrInfo.has(pr.headRefName);
+        pr.state === 'OPEN' && branchesRequiringHeadLookup.has(pr.headRefName);
 
       const shouldUpdateExistingBranch =
         branchNameIfAssociated === pr.headRefName;
