@@ -1,8 +1,10 @@
-# Charcoal
+# Charcoal Personal Fork
 
-> A CLI for managing stacked pull requests
+> My personal fork of Charcoal, a CLI for managing stacked pull requests
 
 <img width="1346" alt="CleanShot 2023-09-09 at 19 48 49@2x" src="https://github.com/danerwilliams/graphite-cli/assets/22798229/17385828-f235-4b56-84dd-ad73350d55b9">
+
+This repository tracks the Charcoal fork I use for my own stacked PR workflow. It keeps the upstream open-source CLI as the base while prioritizing local improvements around stack metadata, GitHub PR selection, sync behavior, and large-repo performance.
 
 ## Install
 
@@ -20,7 +22,7 @@ From Graphite:
 
 ## What is Charcoal?
 
-Charcoal is simply the Graphite CLI, but open source!
+Charcoal is simply the Graphite CLI, but open source. This fork is my working copy for evolving Charcoal around the workflows I rely on most.
 
 On 7/14/2023 the Graphite team announced that they closed open source development of the Graphite CLI and [moved development to their private monorepo](https://github.com/withgraphite/graphite-cli). They also added a pay wall limiting free users to 10 open stacks at a time per organization starting 8/7/2023.
 
@@ -37,6 +39,30 @@ The Graphite CLI does not need to depend on Graphite's API, so this project allo
 Right now, the Graphite Docs are more or less in sync with the features available in Charcoal.
 
 As Graphite continues to develop their private version of the CLI, however, these will become out of sync. Ideally we can add our own open source docs to accompany this project.
+
+## ROADMAP
+
+The detailed roadmap for this fork lives in [docs/plans/charcoal-fork-roadmap.md](./docs/plans/charcoal-fork-roadmap.md).
+
+Current quick wins:
+
+- Replace the generated `PR Dependency Tree` in PR descriptions reliably, including cleanup for legacy duplicate sections.
+- Prefer active/open PRs when multiple PRs exist for a single branch, especially during `gt stack submit`.
+- Add an optional label for PRs that are part of a stack.
+
+Designed follow-ups:
+
+- Preserve merged lower-PR history in stack trees as an opt-in behavior while excluding PRs that were closed without merge.
+- Fold stack sync behavior into native commands such as `repo sync`, then evaluate downstack and upstack flows.
+
+Larger roadmap:
+
+- Improve stack sync performance.
+- Make interactive branch switching easier.
+- Support restacking safely across git worktrees.
+- Improve `log` performance on large repositories.
+- Explore stackless grouping for related but independent PRs.
+- Explore multiple dependency support for branches with more than one parent.
 
 ## Contributing
 
