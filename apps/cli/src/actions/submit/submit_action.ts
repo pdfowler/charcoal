@@ -8,8 +8,8 @@ import { validateBranchesToSubmit } from './validate_branches';
 import { submitPullRequest } from './submit_prs';
 import {
   createPrBodyFooter,
-  footerFooter,
-  footerTitle,
+  footerEndMarker,
+  footerStartMarker,
 } from '../create_pr_body_footer';
 import { execFileSync } from 'child_process';
 
@@ -148,7 +148,8 @@ export async function submitAction(
       throw new Error(`PR info is undefined for branch ${branch}`);
     }
 
-    const prFooterChanged = !prInfo.body?.includes(footer);
+    const updatedBody = updatePrBodyFooter(prInfo.body, footer);
+    const prFooterChanged = updatedBody !== (prInfo.body ?? '');
 
     if (prFooterChanged) {
       execFileSync('gh', [
@@ -156,7 +157,7 @@ export async function submitAction(
         'edit',
         `${prInfo.number}`,
         '--body',
-        updatePrBodyFooter(prInfo.body, footer),
+        updatedBody,
       ]);
 
       context.splog.info(
@@ -180,27 +181,82 @@ export function updatePrBodyFooter(
     return footer;
   }
 
-  // Get the core title and footer text without extra whitespace
-  const titleText = footerTitle.trim().replace(/^\s*\n+|\n+\s*$/g, '');
-  const footerText = footerFooter.trim().replace(/^\s*\n+|\n+\s*$/g, '');
+  const normalizedBody = removeMalformedBoundaryMarkers(body);
+  const markedRegions = getMarkedFooterRegions(normalizedBody);
 
-  const escapedTitleText = titleText.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const escapedFooterText = footerText.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-
-  // Match a pattern where there's the main body content, followed by the footer section
-  // The footer section starts with the title text and ends with the footer text
-  const matchExistingFooter = new RegExp(
-    `(?<body>[\\s\\S]*)(?<footer>${escapedTitleText}[\\s\\S]*?${escapedFooterText})$`,
-    's'
-  );
-
-  const match = matchExistingFooter.exec(body);
-
-  if (match?.groups?.body) {
-    return match.groups.body + footer;
+  if (!markedRegions.length) {
+    return normalizedBody + footer;
   }
 
-  return body + footer;
+  return replaceGeneratedRegions(normalizedBody, markedRegions, footer);
+}
+
+type TRegion = {
+  start: number;
+  end: number;
+};
+
+function getMarkedFooterRegions(body: string): TRegion[] {
+  const regions: TRegion[] = [];
+  let searchIndex = 0;
+
+  while (searchIndex < body.length) {
+    const start = body.indexOf(footerStartMarker, searchIndex);
+    if (start === -1) {
+      break;
+    }
+
+    const endMarkerStart = body.indexOf(
+      footerEndMarker,
+      start + footerStartMarker.length
+    );
+    if (endMarkerStart === -1) {
+      break;
+    }
+
+    const end = endMarkerStart + footerEndMarker.length;
+    regions.push({ start, end });
+    searchIndex = end;
+  }
+
+  return regions;
+}
+
+function removeMalformedBoundaryMarkers(body: string): string {
+  const validRegions = getMarkedFooterRegions(body);
+  let output = '';
+  let cursor = 0;
+
+  for (const region of validRegions) {
+    output += removeBoundaryMarkers(body.slice(cursor, region.start));
+    output += body.slice(region.start, region.end);
+    cursor = region.end;
+  }
+
+  return output + removeBoundaryMarkers(body.slice(cursor));
+}
+
+function removeBoundaryMarkers(body: string): string {
+  return body.split(footerStartMarker).join('').split(footerEndMarker).join('');
+}
+
+function replaceGeneratedRegions(
+  body: string,
+  generatedRegions: TRegion[],
+  footer: string
+): string {
+  let output = '';
+  let cursor = 0;
+
+  generatedRegions.forEach((region, index) => {
+    output += body.slice(cursor, region.start);
+    if (index === 0) {
+      output += footer;
+    }
+    cursor = region.end;
+  });
+
+  return output + body.slice(cursor);
 }
 
 async function selectBranches(
