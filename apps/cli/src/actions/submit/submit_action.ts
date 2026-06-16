@@ -185,7 +185,7 @@ export function updatePrBodyFooter(
   const markedRegions = getMarkedFooterRegions(normalizedBody);
 
   if (!markedRegions.length) {
-    return normalizedBody + footer;
+    return appendFooter(normalizedBody, footer);
   }
 
   return replaceGeneratedRegions(normalizedBody, markedRegions, footer);
@@ -251,12 +251,20 @@ function replaceGeneratedRegions(
   generatedRegions.forEach((region, index) => {
     output += body.slice(cursor, region.start);
     if (index === 0) {
-      output += footer;
+      output = appendFooter(output, footer);
     }
     cursor = region.end;
   });
 
   return output + body.slice(cursor);
+}
+
+function appendFooter(body: string, footer: string): string {
+  if (!body) {
+    return footer;
+  }
+
+  return body.replace(/\n*$/, '') + '\n\n' + footer;
 }
 
 async function selectBranches(
