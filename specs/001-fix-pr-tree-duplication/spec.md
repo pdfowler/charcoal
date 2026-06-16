@@ -28,16 +28,16 @@ As a developer using this Charcoal fork, I want repeated PR submit/update operat
 
 ### User Story 2 - Single-PR stacks render a quieter default tree (Priority: P2)
 
-As a developer submitting a stack that contains only one PR, I want the generated dependency tree to include the placeholder section but comment out the lone PR item by default so the output is less noisy while still hinting at the intended structure.
+As a developer submitting a stack that contains only one PR, I want the generated dependency tree to preserve its managed placeholder section but hide the full single-PR tree behind a generated HTML comment block by default so the output is less noisy while still remaining recoverable and configurable.
 
 **Why this priority**: The single-PR case is common and the raw one-line tree looks heavier than the information it conveys.
 
-**Independent Test**: Can be fully tested by generating a dependency tree for a one-PR stack and confirming the single visible line is commented out by default, then toggling the user configuration to render the line normally.
+**Independent Test**: Can be fully tested by generating a dependency tree for a one-PR stack and confirming the generated region contains a hidden instructional comment block by default, then toggling the user configuration to render the normal visible tree.
 
 **Acceptance Scenarios**:
 
-1. **Given** a stack contains exactly one PR, **When** the tool generates the dependency tree with default settings, **Then** the generated section is present and the single PR line is wrapped in an HTML comment.
-2. **Given** a stack contains exactly one PR and the user disables the single-PR placeholder behavior, **When** the tool generates the dependency tree, **Then** the single PR line is rendered normally.
+1. **Given** a stack contains exactly one PR, **When** the tool generates the dependency tree with default settings, **Then** the generated section is present and the single-PR tree is wrapped in a hidden HTML comment block that includes the generated heading, tree content, and configuration hint.
+2. **Given** a stack contains exactly one PR and the user disables the single-PR placeholder behavior, **When** the tool generates the dependency tree, **Then** the normal visible dependency tree is rendered.
 3. **Given** a stack contains more than one PR, **When** the tool generates the dependency tree, **Then** the visible PR lines are rendered normally regardless of the single-PR placeholder setting.
 
 ---
@@ -80,26 +80,27 @@ As a developer editing my PR description manually, I want the tool to update onl
 - **FR-007**: The tool MUST be idempotent: updating the same PR description with the same dependency tree more than once produces the same resulting description.
 - **FR-008**: The tool MUST tolerate malformed or incomplete generated placeholders by removing stray markers and producing a safe marked result instead of appending unbounded duplicates.
 - **FR-009**: The tool MUST treat older PR descriptions without placeholders as ordinary PR body content and append one current marked dependency tree when updated.
-- **FR-010**: The tool MUST comment out the lone PR line by default when rendering a dependency tree for a single-PR stack.
-- **FR-011**: The tool MUST provide a compatible user configuration option that disables the single-PR commented placeholder behavior and renders the lone PR line normally.
+- **FR-010**: The tool MUST hide the generated dependency tree for a single-PR stack inside a managed HTML comment block by default.
+- **FR-011**: The default hidden single-PR generated block MUST preserve the generated heading, the lone PR item, the generated attribution, and a user-facing hint describing how to reveal the visible tree.
+- **FR-012**: The tool MUST provide a compatible user configuration option that disables the default hidden single-PR behavior and renders the normal visible tree.
 
 ### Key Entities
 
 - **PR Description**: The editable text body of a pull request that may contain user-authored content and tool-generated stack information.
 - **Generated Dependency Tree**: The tool-managed section that communicates stack relationships for a pull request.
 - **Generated Boundary Placeholder**: A marker that identifies the generated dependency tree area so future updates can replace the correct content.
-- **Single-PR Placeholder Tree**: A generated dependency tree for a one-PR stack where the lone PR line is commented out by default.
+- **Single-PR Hidden Tree**: A generated dependency tree for a one-PR stack where the full tree is wrapped in a managed HTML comment block by default.
 
 ## Success Criteria *(mandatory)*
 
 ### Measurable Outcomes
 
-- **SC-001**: Across repeated updates to the same PR description, 100% of updated descriptions contain no more than one generated dependency tree.
+- **SC-001**: Across repeated updates to the same PR description, 100% of updated descriptions contain no more than one marked generated dependency tree region.
 - **SC-002**: For descriptions with an existing generated tree, a no-change update leaves the description stable in 100% of tested cases.
 - **SC-003**: User-authored content outside generated tree areas is preserved in 100% of tested cases.
-- **SC-004**: For a single-PR stack, the default generated tree output comments out the lone PR line in 100% of tested cases.
-- **SC-005**: When the single-PR placeholder setting is disabled, a one-PR stack renders the lone PR line normally in 100% of tested cases.
-- **SC-006**: The update behavior handles empty descriptions, older unmarked descriptions, and malformed generated markers without requiring manual PR description edits.
+- **SC-004**: For a single-PR stack, the default generated tree output emits one hidden generated comment block in 100% of tested cases.
+- **SC-005**: When the single-PR placeholder setting is disabled, a one-PR stack renders the normal visible dependency tree in 100% of tested cases.
+- **SC-006**: The update behavior handles empty descriptions, older unmarked descriptions, and malformed generated markers without requiring manual PR description edits, while allowing older unmarked tree text to remain as ordinary body content.
 
 ## Assumptions
 

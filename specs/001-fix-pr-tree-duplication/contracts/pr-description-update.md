@@ -19,14 +19,14 @@ Output:
 
 ## Guarantees
 
-1. The output contains exactly one generated dependency tree when the operation succeeds.
+1. The output contains exactly one marked generated dependency tree region when the operation succeeds.
 2. If a valid generated boundary is present, the content inside that boundary is replaced by the new generated tree.
 3. If no generated dependency tree is present, the new generated tree is added once.
 4. Older unmarked dependency tree text is treated as ordinary PR body content and is not automatically removed.
 5. User-authored content outside generated dependency tree regions is preserved.
 6. Running the operation repeatedly with the same input tree produces the same output after the first successful normalization.
 7. Malformed generated boundaries do not cause repeated duplicate appends.
-8. When generating a tree for a stack that contains exactly one PR, the lone PR line is commented out by default unless the user disables that behavior in config.
+8. When generating a tree for a stack that contains exactly one PR, the generated tree is hidden inside a managed HTML comment block by default unless the user disables that behavior in config.
 
 ## Acceptance Examples
 
@@ -48,4 +48,4 @@ Given a PR description with a user-authored heading that resembles a dependency 
 
 ### Single-PR stack default
 
-Given a stack with exactly one PR, when the dependency tree is generated with default settings, then the single PR line is emitted as an HTML comment inside the generated region.
+Given a stack with exactly one PR, when the dependency tree is generated with default settings, then the generated region contains one hidden HTML comment block with the generated heading, single PR line, attribution, and configuration hint.

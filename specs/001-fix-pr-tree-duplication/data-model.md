@@ -26,12 +26,14 @@ Fields:
 - `treeItems`: Visible PR tree entries.
 - `footer`: Visible auto-generated attribution footer.
 - `currentBranchIndicator`: Visible marker for the PR being updated.
+- `renderMode`: Either `visible` or `hidden-single-pr`.
 
 Validation rules:
 
 - The generated tree remains readable as markdown.
 - The generated tree is wrapped with boundary placeholders after this feature is applied.
 - Reapplying the same generated tree should produce the same PR description.
+- In single-PR default mode, the generated tree content is preserved inside a managed HTML comment block instead of being rendered visibly.
 
 ## Generated Boundary Placeholder
 
@@ -59,8 +61,8 @@ Fields:
 Validation rules:
 
 - When unset, the default behavior is `true`.
-- When `true`, a one-PR stack renders the lone PR line as an HTML comment.
-- When `false`, a one-PR stack renders the lone PR line as a normal visible bullet.
+- When `true`, a one-PR stack renders the full generated tree inside a managed HTML comment block with a configuration hint.
+- When `false`, a one-PR stack renders the normal visible generated tree.
 - Multi-PR stacks ignore this preference.
 
 ## State Transitions
@@ -82,8 +84,8 @@ description with malformed markers
   -> safe single-tree result without unbounded duplicate appends
 
 single-PR stack with default config
-  -> one marked generated tree whose lone PR line is commented out
+  -> one marked generated tree whose full single-PR tree is hidden in an HTML comment block
 
 single-PR stack with placeholder config disabled
-  -> one marked generated tree whose lone PR line is visible
+  -> one marked generated tree whose normal visible tree is rendered
 ```

@@ -8,7 +8,7 @@
 
 ## Summary
 
-Update Charcoal's generated PR dependency tree handling so repeated submit operations replace the existing generated tree instead of appending duplicates. The technical approach is to add stable hidden boundary comments around generated tree content, replace bounded content when markers exist, treat older unmarked trees as ordinary body text, compare the fully updated body against the current body before deciding whether to call GitHub, and comment out the lone PR line by default for single-PR stacks behind a user-configurable switch.
+Update Charcoal's generated PR dependency tree handling so repeated submit operations replace the existing generated tree instead of appending duplicates. The technical approach is to add stable hidden boundary comments around generated tree content, replace bounded content when markers exist, treat older unmarked trees as ordinary body text, compare the fully updated body against the current body before deciding whether to call GitHub, and hide the full single-PR tree behind a managed HTML comment block by default for single-PR stacks behind a user-configurable switch.
 
 ## Technical Context
 
