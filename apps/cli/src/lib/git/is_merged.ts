@@ -5,13 +5,17 @@ import { runGitCommand } from './runner';
 
 export function isMerged({
   branchName,
-  trunkName,
+  targetBranchName,
 }: {
   branchName: string;
-  trunkName: string;
+  targetBranchName: string;
 }): boolean {
-  const mergeBase = getMergeBase(branchName, trunkName);
-  const branchCommits = getCommitRange(trunkName, branchName, 'SHA').reverse();
+  const mergeBase = getMergeBase(branchName, targetBranchName);
+  const branchCommits = getCommitRange(
+    targetBranchName,
+    branchName,
+    'SHA'
+  ).reverse();
 
   // note - we copied this code from the server
   const lastMergedCommitSha = branchCommits.reduce(
@@ -32,7 +36,7 @@ export function isMerged({
 
       // Does a commit with these changes exist in trunk?
       const isMerged = runGitCommand({
-        args: [`cherry`, trunkName, testCommit, currentBase],
+        args: [`cherry`, targetBranchName, testCommit, currentBase],
         onError: 'ignore',
         resource: 'isMerged',
       }).startsWith('-');
@@ -43,5 +47,16 @@ export function isMerged({
     mergeBase
   );
 
-  return lastMergedCommitSha === getSha(branchName);
+  if (lastMergedCommitSha === getSha(branchName)) {
+    return true;
+  }
+
+  const branchTree = getSha(`${branchName}^{tree}`);
+  if (!branchTree) {
+    return false;
+  }
+
+  return getCommitRange(mergeBase, targetBranchName, 'SHA').some(
+    (targetCommitSha) => getSha(`${targetCommitSha}^{tree}`) === branchTree
+  );
 }

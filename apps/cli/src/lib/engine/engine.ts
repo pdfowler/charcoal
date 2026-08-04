@@ -124,6 +124,7 @@ export type TEngine = {
     | { result: 'REBASE_CONFLICT' };
   abortRebase: () => void;
 
+  isMergedInto: (branchName: string, targetBranchName: string) => boolean;
   isMergedIntoTrunk: (branchName: string) => boolean;
   isBranchFixed: (branchName: string) => boolean;
   isBranchEmpty: (branchName: string) => boolean;
@@ -889,10 +890,15 @@ export function composeEngine({
     abortRebase: () => {
       git.rebaseAbort();
     },
+    isMergedInto: (branchName: string, targetBranchName: string) => {
+      assertBranch(branchName);
+      assertBranch(targetBranchName);
+      return git.isMerged({ branchName, targetBranchName });
+    },
     isMergedIntoTrunk: (branchName: string) => {
       assertBranch(branchName);
       const trunkName = assertTrunk();
-      return git.isMerged({ branchName, trunkName });
+      return git.isMerged({ branchName, targetBranchName: trunkName });
     },
     isBranchFixed,
     isBranchEmpty: (branchName: string) => {

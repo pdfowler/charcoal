@@ -6,7 +6,7 @@ const args = {
     demandOption: false,
     type: 'boolean',
     describe:
-      'Comment out the only PR line when rendering a single-PR dependency tree by default. Disable with --no-comment-out-single-pr.',
+      'Hide the single-PR dependency tree inside a managed HTML comment block by default. Disable with --no-comment-out-single-pr.',
   },
 } as const;
 
@@ -23,22 +23,20 @@ export const handler = async (argv: argsT): Promise<void> => {
         (data) => (data.submitCommentOutSinglePrDependencyTree = true)
       );
       context.splog.info(
-        `single-PR dependency trees will comment out the only PR line`
+        `single-PR dependency trees will be hidden by default`
       );
     } else if (argv['comment-out-single-pr'] === false) {
       context.userConfig.update(
         (data) => (data.submitCommentOutSinglePrDependencyTree = false)
       );
-      context.splog.info(
-        `single-PR dependency trees will show the only PR line`
-      );
+      context.splog.info(`single-PR dependency trees will be shown by default`);
     } else {
       context.userConfig.data.submitCommentOutSinglePrDependencyTree ?? true
         ? context.splog.info(
-            `single-PR dependency trees will comment out the only PR line`
+            `single-PR dependency trees will be hidden by default`
           )
         : context.splog.info(
-            `single-PR dependency trees will show the only PR line`
+            `single-PR dependency trees will be shown by default`
           );
     }
   });

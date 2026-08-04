@@ -45,12 +45,32 @@ export function isSafeToDelete(
 ): { result: true; reason: string } | { result: false } {
   const prInfo = context.engine.getPrInfo(branchName);
 
+  if (prInfo?.state === 'OPEN') {
+    return { result: false };
+  }
+
+  const parentBranchName = context.engine.getParent(branchName);
+  const parentDiffIsEmpty =
+    parentBranchName !== undefined &&
+    context.engine.getDiff(parentBranchName, branchName).length === 0;
+  const isMergedIntoParent =
+    parentBranchName !== undefined &&
+    context.engine.isMergedInto(branchName, parentBranchName);
+
   const reason =
     prInfo?.state === 'CLOSED'
       ? `${chalk.redBright(branchName)} is closed on GitHub`
       : prInfo?.state === 'MERGED'
       ? `${chalk.green(branchName)} is merged into ${chalk.cyan(
           prInfo?.base ?? context.engine.trunk
+        )}`
+      : parentDiffIsEmpty
+      ? `${chalk.green(branchName)} is merged into ${chalk.cyan(
+          parentBranchName
+        )}`
+      : isMergedIntoParent
+      ? `${chalk.green(branchName)} is merged into ${chalk.cyan(
+          parentBranchName
         )}`
       : context.engine.isMergedIntoTrunk(branchName)
       ? `${chalk.green(branchName)} is merged into ${chalk.cyan(

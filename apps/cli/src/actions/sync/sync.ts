@@ -7,6 +7,14 @@ import { restackBranches } from '../restack';
 import { cleanBranches } from './clean_branches';
 import { syncPrInfo } from '../sync_pr_info';
 
+function shouldSkipCleanupScan(context: TContext): boolean {
+  return context.engine.allBranchNames
+    .filter((branchName) => !context.engine.isTrunk(branchName))
+    .every(
+      (branchName) => context.engine.getPrInfo(branchName)?.state === 'OPEN'
+    );
+}
+
 export async function syncAction(
   opts: {
     pull: boolean;
@@ -29,13 +37,20 @@ export async function syncAction(
   await syncPrInfo(context.engine.allBranchNames, context);
 
   if (opts.delete) {
-    context.splog.info(
-      `🧹 Checking if any branches have been merged/closed and can be deleted...`
-    );
-    const branchesWithNewParents = await cleanBranches(
-      { showDeleteProgress: opts.showDeleteProgress, force: opts.force },
-      context
-    );
+    let branchesWithNewParents: string[] = [];
+    if (shouldSkipCleanupScan(context)) {
+      context.splog.info(
+        `🧹 All tracked branches with PRs are still open; skipping merged-branch cleanup scan.`
+      );
+    } else {
+      context.splog.info(
+        `🧹 Checking if any branches have been merged/closed and can be deleted...`
+      );
+      branchesWithNewParents = await cleanBranches(
+        { showDeleteProgress: opts.showDeleteProgress, force: opts.force },
+        context
+      );
+    }
     context.splog.tip(
       [
         'You can skip deleting branches with the `--no-delete` flag.',

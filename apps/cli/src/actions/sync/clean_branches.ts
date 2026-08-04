@@ -2,6 +2,17 @@ import { default as chalk } from 'chalk';
 import { TContext } from '../../lib/context';
 import { deleteBranchAction, isSafeToDelete } from '../delete_branch';
 
+function getCheckedOutWorktreePath(error: unknown): string | undefined {
+  if (!(error instanceof Error)) {
+    return undefined;
+  }
+
+  const match = error.message.match(
+    /(?:checked out at|used by worktree at) '([^']+)'/i
+  );
+  return match?.[1];
+}
+
 /**
  * This method is assumed to be idempotent -- if a merge conflict interrupts
  * execution of this method, we simply restart the method upon running `gt
@@ -65,6 +76,11 @@ export async function cleanBranches(
     }
 
     context.splog.debug(`Checking if should delete ${branchName}...`);
+    const children = context.engine.getChildren(branchName);
+
+    // We concat children here (because we pop above) to make our search a DFS.
+    children.forEach((b) => branchesToProcess.push(b));
+
     const shouldDelete = await shouldDeleteBranch(
       {
         branchName: branchName,
@@ -73,11 +89,6 @@ export async function cleanBranches(
       context
     );
     if (shouldDelete) {
-      const children = context.engine.getChildren(branchName);
-
-      // We concat children here (because we pop above) to make our search a DFS.
-      children.forEach((b) => branchesToProcess.push(b));
-
       // Value in branchesToDelete is a list of children blocking deletion.
       branchesToDelete[branchName] = new Set(children);
       context.splog.debug(
@@ -137,7 +148,26 @@ function greedilyDeleteUnblockedBranches(
     const branchName = unblockedBranches.pop()!;
     const parentBranchName = context.engine.getParentPrecondition(branchName);
 
-    deleteBranchAction({ branchName: branchName, force: true }, context);
+    try {
+      deleteBranchAction({ branchName: branchName, force: true }, context);
+    } catch (error) {
+      const checkedOutWorktreePath = getCheckedOutWorktreePath(error);
+      if (!checkedOutWorktreePath) {
+        throw error;
+      }
+
+      branchesToDelete[branchName] = new Set([branchName]);
+      context.splog.warn(
+        [
+          `Skipped deleting ${chalk.yellow(
+            branchName
+          )} because it is checked out in another worktree.`,
+          `Owning worktree: ${chalk.cyan(checkedOutWorktreePath)}`,
+          `Continue from that worktree if you want Charcoal to clean up the merged branch there.`,
+        ].join('\n')
+      );
+      continue;
+    }
 
     // This branch is no longer blocking its parent's deletion.
     // Remove it from the parents list of blockers and check if parent is

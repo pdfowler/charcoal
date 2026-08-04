@@ -7,6 +7,21 @@ import {
 import { cuteString } from '../utils/cute_string';
 import { tracer } from '../utils/tracer';
 
+const INDEX_LOCK_RETRY_DELAYS_MS = [100, 200, 400, 800];
+
+function sleepSync(ms: number): void {
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+}
+
+function isIndexLockContention(stderr: string): boolean {
+  const normalizedStderr = stderr.toLowerCase();
+  return (
+    normalizedStderr.includes('index.lock') &&
+    (normalizedStderr.includes('file exists') ||
+      normalizedStderr.includes('another git process seems to be running'))
+  );
+}
+
 export function runGitCommandAndSplitLines(
   params: TRunGitCommandParameters
 ): string[] {
@@ -75,107 +90,137 @@ export function runAsyncGitCommand(
 }
 
 function runGitCommandInternal(params: TRunGitCommandParameters): string {
-  const spawnSyncOutput = spawnSync('git', params.args, {
-    ...params.options,
-    encoding: 'utf-8',
-    // 1MB should be enough to never have to worry about this
-    maxBuffer: 1024 * 1024 * 1024,
-    windowsHide: true,
-  });
+  for (let attempt = 0; ; attempt += 1) {
+    const spawnSyncOutput = spawnSync('git', params.args, {
+      ...params.options,
+      encoding: 'utf-8',
+      // 1MB should be enough to never have to worry about this
+      maxBuffer: 1024 * 1024 * 1024,
+      windowsHide: true,
+    });
 
-  // this is a syscall failure, not a command failure
-  if (spawnSyncOutput.error) {
-    throw spawnSyncOutput.error;
-  }
+    // this is a syscall failure, not a command failure
+    if (spawnSyncOutput.error) {
+      throw spawnSyncOutput.error;
+    }
 
-  // if killed with a signal
-  if (spawnSyncOutput.signal) {
-    throw new CommandKilledError({
+    // if killed with a signal
+    if (spawnSyncOutput.signal) {
+      throw new CommandKilledError({
+        command: 'git',
+        args: params.args,
+        signal: spawnSyncOutput.signal,
+        stdout: spawnSyncOutput.stdout,
+        stderr: spawnSyncOutput.stderr,
+      });
+    }
+
+    // command succeeded, return output
+    if (!spawnSyncOutput.status) {
+      return (
+        (params.options?.noTrim
+          ? spawnSyncOutput.stdout
+          : spawnSyncOutput.stdout?.trim()) || ''
+      );
+    }
+
+    const retryDelayMs = INDEX_LOCK_RETRY_DELAYS_MS[attempt];
+    const shouldRetry =
+      retryDelayMs !== undefined &&
+      isIndexLockContention(spawnSyncOutput.stderr ?? '');
+    if (shouldRetry) {
+      sleepSync(retryDelayMs);
+      continue;
+    }
+
+    // command failed but we ignore it
+    if (params.onError === 'ignore') {
+      return '';
+    }
+
+    throw new CommandFailedError({
       command: 'git',
       args: params.args,
-      signal: spawnSyncOutput.signal,
+      status: spawnSyncOutput.status,
       stdout: spawnSyncOutput.stdout,
       stderr: spawnSyncOutput.stderr,
     });
   }
 
-  // command succeeded, return output
-  if (!spawnSyncOutput.status) {
-    return (
-      (params.options?.noTrim
-        ? spawnSyncOutput.stdout
-        : spawnSyncOutput.stdout?.trim()) || ''
-    );
-  }
-
-  // command failed but we ignore it
-  if (params.onError === 'ignore') {
-    return '';
-  }
-
-  throw new CommandFailedError({
-    command: 'git',
-    args: params.args,
-    status: spawnSyncOutput.status,
-    stdout: spawnSyncOutput.stdout,
-    stderr: spawnSyncOutput.stderr,
-  });
+  return '';
 }
 
 function runAsyncGitCommandInternal(
   params: TRunAsyncGitCommandParameters
 ): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const proc = spawn('git', params.args, {
-      ...params.options,
-      windowsHide: true,
-      stdio: ['pipe', 'pipe', 'pipe'],
-    });
+  const runAttempt = (attempt: number): Promise<string> =>
+    new Promise((resolve, reject) => {
+      const proc = spawn('git', params.args, {
+        ...params.options,
+        windowsHide: true,
+        stdio: ['pipe', 'pipe', 'pipe'],
+      });
 
-    let stdout = '';
-    proc.stdout.setEncoding('utf8');
-    proc.stdout.on('data', function (data) {
-      stdout += data.toString();
-    });
+      let stdout = '';
+      proc.stdout.setEncoding('utf8');
+      proc.stdout.on('data', function (data) {
+        stdout += data.toString();
+      });
 
-    let stderr = '';
-    proc.stderr.setEncoding('utf8');
-    proc.stderr.on('data', function (data) {
-      stderr += data.toString();
-    });
+      let stderr = '';
+      proc.stderr.setEncoding('utf8');
+      proc.stderr.on('data', function (data) {
+        stderr += data.toString();
+      });
 
-    proc.addListener('close', (code, signal) => {
-      if (signal) {
+      proc.addListener('close', (code, signal) => {
+        if (signal) {
+          reject(
+            new CommandKilledError({
+              command: 'git',
+              args: params.args,
+              signal: signal,
+              stdout: stdout,
+              stderr: stderr,
+            })
+          );
+          return;
+        }
+
+        if (code === 0) {
+          resolve(params.options?.noTrim ? stdout : stdout.trim());
+          return;
+        }
+
+        if (
+          attempt < INDEX_LOCK_RETRY_DELAYS_MS.length &&
+          isIndexLockContention(stderr)
+        ) {
+          setTimeout(
+            () => void runAttempt(attempt + 1).then(resolve, reject),
+            INDEX_LOCK_RETRY_DELAYS_MS[attempt]
+          );
+          return;
+        }
+
+        if (params.onError === 'ignore') {
+          resolve('');
+          return;
+        }
+
         reject(
-          new CommandKilledError({
+          new CommandFailedError({
             command: 'git',
             args: params.args,
-            signal: signal,
-            stdout: stdout,
-            stderr: stderr,
+            status: code || 1,
+            stdout,
+            stderr,
           })
         );
-      }
-
-      if (code === 0) {
-        resolve(params.options?.noTrim ? stdout : stdout.trim());
-      }
-
-      if (params.onError === 'ignore') {
-        resolve('');
-      }
-
-      reject(
-        new CommandFailedError({
-          command: 'git',
-          args: params.args,
-          status: code || 1,
-          stdout,
-          stderr,
-        })
-      );
+      });
     });
-  });
+
+  return runAttempt(0);
 }
 
 export class CommandFailedError extends Error {

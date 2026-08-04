@@ -8,7 +8,7 @@ export const footerEndMarker = '<!-- charcoal-pr-dependency-tree:end -->';
 
 export function createPrBodyFooter(context: TContext, branch: string): string {
   const terminalParent = findTerminalParent(context, branch);
-  const shouldCommentOutSinglePrBranch =
+  const shouldHideSinglePrTree =
     isSingleBranchStack(context, branch, terminalParent) &&
     (context.userConfig.data.submitCommentOutSinglePrDependencyTree ?? true);
 
@@ -20,7 +20,7 @@ export function createPrBodyFooter(context: TContext, branch: string): string {
   });
 
   const visibleTree = `${footerTitle}${tree}${footerFooter}`;
-  const generatedContent = shouldCommentOutSinglePrBranch
+  const generatedContent = shouldHideSinglePrTree
     ? createSinglePrHiddenTree(visibleTree)
     : visibleTree;
 

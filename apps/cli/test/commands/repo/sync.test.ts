@@ -1,5 +1,6 @@
 import { API_ROUTES } from '@withgraphite/graphite-cli-routes';
 import { expect } from 'chai';
+import path from 'path';
 import fs from 'fs-extra';
 import nock from 'nock';
 import {
@@ -11,7 +12,10 @@ import { allScenes } from '../../lib/scenes/all_scenes';
 import { configureTest } from '../../lib/utils/configure_test';
 import { expectBranches } from '../../lib/utils/expect_branches';
 import { expectCommits } from '../../lib/utils/expect_commits';
-import { fakeGitSquashAndMerge } from '../../lib/utils/fake_squash_and_merge';
+import {
+  fakeGitSquashAndMerge,
+  fakeGitSquashAndMergeInto,
+} from '../../lib/utils/fake_squash_and_merge';
 
 for (const scene of allScenes) {
   // eslint-disable-next-line max-lines-per-function
@@ -165,6 +169,59 @@ for (const scene of allScenes) {
       expect(metadata.includes('a')).to.be.false;
       expect(metadata.includes('b')).to.be.false;
       expect(metadata.includes('c')).to.be.true;
+    });
+
+    it('Can delete a branch that was squash-merged into its parent', async () => {
+      scene.repo.createChange('2', 'a');
+      scene.repo.runCliCommand([`branch`, `create`, `a`, `-m`, `a`]);
+
+      scene.repo.createChange('3', 'b');
+      scene.repo.runCliCommand([`branch`, `create`, `b`, `-m`, `b`]);
+
+      scene.repo.createChange('4', 'c');
+      scene.repo.runCliCommand([`branch`, `create`, `c`, `-m`, `c`]);
+
+      fakeGitSquashAndMergeInto(scene.repo, 'b', 'a', 'squash_b');
+      scene.repo.runCliCommand([
+        `repo`,
+        `sync`,
+        `-f`,
+        `--no-pull`,
+        `--restack`,
+      ]);
+
+      expectBranches(scene.repo, 'a, c, main');
+
+      scene.repo.checkoutBranch('c');
+      expectCommits(scene.repo, 'c, squash_b, a, 1');
+    });
+
+    it('Skips deleting a merged branch that is checked out in another worktree', async () => {
+      scene.repo.createChange('2', 'a');
+      scene.repo.runCliCommand([`branch`, `create`, `a`, `-m`, `a`]);
+
+      scene.repo.createChange('3', 'b');
+      scene.repo.runCliCommand([`branch`, `create`, `b`, `-m`, `b`]);
+
+      fakeGitSquashAndMerge(scene.repo, 'a', 'squash_a');
+
+      const worktreeDir = path.join(scene.dir, 'worktree-a');
+      scene.repo.runGitCommand([`worktree`, `add`, worktreeDir, `a`]);
+
+      expect(() =>
+        scene.repo.runCliCommand([
+          `repo`,
+          `sync`,
+          `-f`,
+          `--no-pull`,
+          `--restack`,
+        ])
+      ).to.not.throw();
+
+      expectBranches(scene.repo, 'a, b, main');
+
+      scene.repo.checkoutBranch('b');
+      expectCommits(scene.repo, 'b, squash_a, 1');
     });
   });
 }
