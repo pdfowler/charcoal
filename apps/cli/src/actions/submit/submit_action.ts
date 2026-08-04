@@ -11,7 +11,9 @@ import {
   footerEndMarker,
   footerStartMarker,
 } from '../create_pr_body_footer';
+import { syncPrInfo } from '../sync_pr_info';
 import { execFileSync } from 'child_process';
+import { TBranchPRInfo } from '../../lib/engine/metadata_ref';
 
 // eslint-disable-next-line max-lines-per-function
 export async function submitAction(
@@ -141,13 +143,19 @@ export async function submitAction(
   );
 
   for (const branch of branchNames) {
-    const prInfo = context.engine.getPrInfo(branch);
+    const cachedPrInfo = context.engine.getPrInfo(branch);
     const footer = createPrBodyFooter(context, branch);
 
-    if (!prInfo) {
+    if (!cachedPrInfo) {
       throw new Error(`PR info is undefined for branch ${branch}`);
     }
 
+    const cachedUpdatedBody = updatePrBodyFooter(cachedPrInfo.body, footer);
+    if (cachedUpdatedBody === (cachedPrInfo.body ?? '')) {
+      continue;
+    }
+
+    const prInfo = await getLivePrInfoForBodyFooter(branch, context);
     const updatedBody = updatePrBodyFooter(prInfo.body, footer);
     const prFooterChanged = updatedBody !== (prInfo.body ?? '');
 
@@ -171,6 +179,33 @@ export async function submitAction(
   if (!context.interactive) {
     return;
   }
+}
+
+/**
+ * A submit can take long enough for someone to edit a PR description after
+ * validation has refreshed the cache.  Refresh again immediately before
+ * replacing the generated dependency-tree region, and refuse to write if the
+ * PR cannot be read.  Writing a stale full body would otherwise discard
+ * out-of-band edits.
+ */
+export async function getLivePrInfoForBodyFooter(
+  branch: string,
+  context: TContext
+): Promise<TBranchPRInfo> {
+  const refreshedPrs = await syncPrInfo([branch], context);
+  const prInfo = context.engine.getPrInfo(branch);
+
+  const refreshedPr = refreshedPrs.find(
+    (pr) => pr.headRefName === branch && pr.prNumber === prInfo?.number
+  );
+
+  if (!prInfo || !refreshedPr) {
+    throw new Error(
+      `Could not refresh PR information for ${branch}; refusing to overwrite its description.`
+    );
+  }
+
+  return prInfo;
 }
 
 export function updatePrBodyFooter(
