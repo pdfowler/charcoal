@@ -12,6 +12,12 @@ type TCacheLoader = {
   loadCachedBranches(
     trunkName: string | undefined
   ): Record<string, Readonly<TCachedMeta>>;
+  /**
+   * False when the last load had to rebuild the cache from disk (a miss).
+   * The engine uses this to persist after read-only commands, which would
+   * otherwise never seed the cache and would re-walk every branch each run.
+   */
+  wasLastLoadCacheHit(): boolean;
   persistCache(
     trunkName: string | undefined,
     cachedBranches: Record<string, TCachedMeta>
@@ -20,21 +26,29 @@ type TCacheLoader = {
 };
 export function composeCacheLoader(splog: TSplog): TCacheLoader {
   const persistedCache = cachePersistenceFactory.load();
+  let lastLoadWasCacheHit = false;
   return {
+    wasLastLoadCacheHit: () => lastLoadWasCacheHit,
     loadCachedBranches: (trunkName: string | undefined) => {
       splog.debug('Reading cache seed data...');
       const cacheSeed = getCacheSeed(trunkName);
       splog.debug('Loading cache...');
-      return (
-        (persistedCache.data.sha === hashSeed(cacheSeed) &&
-          Object.fromEntries(persistedCache.data.branches)) ||
-        parseBranchesAndMeta(
-          {
-            ...cacheSeed,
-            trunkName,
-          },
-          splog
-        )
+      const cached =
+        persistedCache.data.sha === hashSeed(cacheSeed) &&
+        Object.fromEntries(persistedCache.data.branches);
+      if (cached) {
+        splog.debug('Cache hit.');
+        lastLoadWasCacheHit = true;
+        return cached;
+      }
+      splog.debug('Cache miss; rebuilding from disk...');
+      lastLoadWasCacheHit = false;
+      return parseBranchesAndMeta(
+        {
+          ...cacheSeed,
+          trunkName,
+        },
+        splog
       );
     },
     persistCache: (

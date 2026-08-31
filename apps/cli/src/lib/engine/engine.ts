@@ -431,9 +431,15 @@ export function composeEngine({
       return cuteString(cache);
     },
     persist() {
+      // Persist when branch state changed, and also when this run had to
+      // rebuild the cache from disk. Without the second condition a read-only
+      // command (gt ls, gt log, gt state) never writes the cache, so every
+      // invocation re-walks every tracked branch -- one `cat-file` plus one or
+      // two `merge-base` subprocesses each.
       if (
+        !cacheLoader.wasLastLoadCacheHit() ||
         fjsh.hash(originallyLoadedBranches, 'sha256') !==
-        fjsh.hash(cache.branches, 'sha256')
+          fjsh.hash(cache.branches, 'sha256')
       ) {
         cacheLoader.persistCache(trunkName, cache.branches);
       }
