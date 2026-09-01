@@ -1,4 +1,5 @@
 import { expect } from 'chai';
+import { execSync } from 'child_process';
 import { allScenes } from '../../lib/scenes/all_scenes';
 import { configureTest } from '../../lib/utils/configure_test';
 import { expectCommits } from '../../lib/utils/expect_commits';
@@ -84,6 +85,33 @@ for (const scene of allScenes) {
 
       expect(scene.repo.currentBranchName()).to.eq('b');
       expectCommits(scene.repo, 'b, a, 1.5, 1');
+    });
+
+    it('Skips shared parent commits when parentBranchRevision is stale', () => {
+      // Branch is created while main is at the stale parent tip.
+      scene.repo.createChange('feature', 'feature');
+      scene.repo.runCliCommand([`branch`, `create`, `a`, `-m`, `feature`]);
+
+      // Main gains an overlapping commit (same file path as a later bump).
+      scene.repo.checkoutBranch('main');
+      scene.repo.createChangeAndCommit('version-1', 'version');
+
+      // Outside Charcoal: advance the branch history onto that main tip while
+      // leaving parentBranchRevision pointed at the older parent tip.
+      scene.repo.checkoutBranch('a');
+      execSync(`git -C "${scene.repo.dir}" rebase main`);
+
+      // Main advances again with a conflicting change on the same file. A naive
+      // restack from the stale parent tip would replay version-1 and conflict.
+      scene.repo.checkoutBranch('main');
+      scene.repo.createChangeAndCommit('version-2', 'version');
+
+      scene.repo.checkoutBranch('a');
+      scene.repo.runCliCommand(['stack', 'restack', '-q']);
+
+      expect(scene.repo.rebaseInProgress()).to.eq(false);
+      expect(scene.repo.currentBranchName()).to.eq('a');
+      expectCommits(scene.repo, 'feature, version-2, version-1');
     });
   });
 }

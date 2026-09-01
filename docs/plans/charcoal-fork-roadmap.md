@@ -11,6 +11,18 @@ This document tracks roadmap work for my personal fork of Charcoal. It is not an
 
 ## Quick Wins
 
+### 0. Restack Skips Stale Parent Overlap
+
+`restackBranch` / `rebaseBranchOntoFetched` used cached `parentBranchRevision` as
+`git rebase --onto` `from`. After `git sync-main` (or any trunk FF) when branch
+history already includes some of those shared commits but metadata still points
+at an older tip, restack replayed the overlap — classic symptom: conflicts on
+`chore(monorepo): [skip ci] release` `package.json` version bumps.
+
+Fix: `resolveRestackFromRevision` advances `from` to `merge-base(branch, parent)`
+when the recorded revision is an ancestor of that merge-base; keeps the recorded
+revision after parent rewrites (where it is not an ancestor).
+
 ### 1. Replace PR Dependency Tree Reliably
 
 Repeated submits can duplicate the `PR Dependency Tree` section in PR descriptions. The current implementation in `apps/cli/src/actions/submit/submit_action.ts` replaces only a terminal matching footer and skips cleanup when the exact new footer is already present somewhere in the body.

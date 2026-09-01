@@ -24,6 +24,7 @@ import {
   writeMetadataRef,
 } from './metadata_ref';
 import { validateOrFixParentBranchRevision } from './parse_branches_and_meta';
+import { resolveRestackFromRevision } from './resolve_restack_from';
 import { TScopeSpec } from './scope_spec';
 import fjsh from 'fast-json-stable-hash';
 
@@ -843,12 +844,23 @@ export function composeEngine({
       assertBranch(cachedMeta.parentBranchName);
       const newBase =
         cache.branches[cachedMeta.parentBranchName].branchRevision;
+      const mergeBaseWithParent = git.getMergeBase(branchName, newBase);
+      const from = resolveRestackFromRevision({
+        getMergeBase: git.getMergeBase,
+        mergeBaseWithParent,
+        recordedParentRevision: cachedMeta.parentBranchRevision,
+      });
+      if (from !== cachedMeta.parentBranchRevision) {
+        splog.debug(
+          `restack from advanced past stale parent revision: ${branchName}\n\t${cachedMeta.parentBranchRevision} -> ${from}`
+        );
+      }
 
       if (
         git.rebase({
           branchName,
           onto: cachedMeta.parentBranchName,
-          from: cachedMeta.parentBranchRevision,
+          from,
           restackCommitterDateIsAuthorDate,
         }) === 'REBASE_CONFLICT'
       ) {
@@ -1020,10 +1032,21 @@ export function composeEngine({
       // failure case, we want it so that currentBranchOverride will be set
       // success case, it ends up as HEAD after the rebase.
       cache.currentBranch = branchName;
+      const mergeBaseWithParent = git.getMergeBase(branchName, head);
+      const from = resolveRestackFromRevision({
+        getMergeBase: git.getMergeBase,
+        mergeBaseWithParent,
+        recordedParentRevision: cachedMeta.parentBranchRevision,
+      });
+      if (from !== cachedMeta.parentBranchRevision) {
+        splog.debug(
+          `rebase onto fetched from advanced past stale parent revision: ${branchName}\n\t${cachedMeta.parentBranchRevision} -> ${from}`
+        );
+      }
       if (
         git.rebase({
           onto: head,
-          from: cachedMeta.parentBranchRevision,
+          from,
           branchName,
           restackCommitterDateIsAuthorDate,
         }) === 'REBASE_CONFLICT'
