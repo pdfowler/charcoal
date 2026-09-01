@@ -1,5 +1,5 @@
 import yargs from 'yargs';
-import { logAction } from '../../actions/log';
+import { logAction, logMachineReadable } from '../../actions/log';
 import { graphite } from '../../lib/runner';
 
 const args = {
@@ -21,6 +21,16 @@ const args = {
     alias: 'n',
     default: undefined,
   },
+  json: {
+    describe: `Print the stack as JSON: [{name, parent, current, needsRestack, tracked}]. No glyphs, color, or paging.`,
+    type: 'boolean',
+    conflicts: 'plain',
+  },
+  plain: {
+    describe: `Print one bare branch name per line, with no glyphs, color, or status suffixes.`,
+    type: 'boolean',
+    conflicts: 'json',
+  },
   'show-untracked': {
     describe: `Include untracked branched in interactive selection`,
     demandOption: false,
@@ -38,18 +48,33 @@ export const canonical = 'log';
 
 type argsT = yargs.Arguments<yargs.InferredOptionTypes<typeof args>>;
 export const handler = async (argv: argsT): Promise<void> =>
-  graphite(argv, canonical, async (context) =>
-    logAction(
+  graphite(argv, canonical, async (context) => {
+    const branchName =
+      argv.steps || argv.stack
+        ? context.engine.currentBranchPrecondition
+        : context.engine.trunk;
+
+    if (argv.json || argv.plain) {
+      return logMachineReadable(
+        {
+          format: argv.json ? 'json' : 'plain',
+          reverse: argv.reverse,
+          branchName,
+          steps: argv.steps,
+          showUntracked: argv['show-untracked'],
+        },
+        context
+      );
+    }
+
+    return logAction(
       {
         style: 'FULL',
         reverse: argv.reverse,
-        branchName:
-          argv.steps || argv.stack
-            ? context.engine.currentBranchPrecondition
-            : context.engine.trunk,
+        branchName,
         steps: argv.steps,
         showUntracked: argv['show-untracked'],
       },
       context
-    )
-  );
+    );
+  });

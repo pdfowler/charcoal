@@ -47,6 +47,109 @@ export function logAction(
   context.splog.page(logOutput);
 }
 
+/**
+ * A branch in the stack, as consumed by tooling rather than read by a human.
+ * Field names are a stable contract: adding fields is fine, renaming is not.
+ *
+ * `tracked` is false only for the extra branches that --show-untracked appends;
+ * every branch in the stack itself (trunk included) is reported as tracked.
+ */
+export type TStackBranch = {
+  name: string;
+  parent: string | null;
+  current: boolean;
+  needsRestack: boolean;
+  tracked: boolean;
+};
+
+function describeBranch(
+  branchName: string,
+  tracked: boolean,
+  context: TContext
+): TStackBranch {
+  return {
+    name: branchName,
+    parent: context.engine.getParent(branchName) ?? null,
+    current: branchName === context.engine.currentBranch,
+    // isBranchFixed is only meaningful for branches Charcoal tracks; it reports
+    // false for untracked ones, which would read as "needs restack".
+    needsRestack: tracked && !context.engine.isBranchFixed(branchName),
+    tracked,
+  };
+}
+
+/**
+ * The same branches, in the same order and under the same --stack/--steps
+ * scoping as the rendered tree, with no glyphs, color, or status suffixes.
+ */
+export function getStackBranches(
+  opts: {
+    reverse: boolean;
+    steps: number | undefined;
+    branchName: string;
+    showUntracked?: boolean;
+  },
+  context: TContext
+): TStackBranch[] {
+  const nodes = getStackNodes(
+    {
+      short: true,
+      reverse: opts.reverse,
+      branchName: opts.branchName,
+      indentLevel: 0,
+      steps: opts.steps,
+    },
+    context
+  );
+
+  const seen = new Set<string>();
+  const branches: TStackBranch[] = [];
+
+  for (const node of nodes) {
+    if (seen.has(node.branchName)) {
+      continue;
+    }
+    seen.add(node.branchName);
+    branches.push(describeBranch(node.branchName, true, context));
+  }
+
+  if (opts.showUntracked) {
+    for (const branchName of getUntrackedBranchNames(context)) {
+      if (seen.has(branchName)) {
+        continue;
+      }
+      seen.add(branchName);
+      branches.push(describeBranch(branchName, false, context));
+    }
+  }
+
+  return branches;
+}
+
+export function logMachineReadable(
+  opts: {
+    format: 'json' | 'plain';
+    reverse: boolean;
+    steps: number | undefined;
+    branchName: string;
+    showUntracked?: boolean;
+  },
+  context: TContext
+): void {
+  const branches = getStackBranches(opts, context);
+
+  if (opts.format === 'json') {
+    context.splog.raw(JSON.stringify(branches, null, 2));
+    return;
+  }
+
+  // Emit nothing rather than a blank line, so `| while read` sees no branches
+  // instead of one empty branch name.
+  if (branches.length) {
+    context.splog.raw(branches.map((branch) => branch.name).join('\n'));
+  }
+}
+
 export function logForConflictStatus(
   rebaseHead: string,
   context: TContext
@@ -145,16 +248,38 @@ function getLogShortColor(toColor: string, index: number): string {
   )(toColor);
 }
 
-function getStackLines(args: TPrintStackArgs, context: TContext): string[] {
-  const overallIndent = { value: 0 };
+/**
+ * One branch in the stack, in output order, carrying the indentation the tree
+ * renderer gives it. Scoping (which branches --stack and --steps select, and in
+ * what order) lives here alone, so the human-readable tree and the
+ * machine-readable output of getStackBranches() cannot drift apart.
+ */
+type TStackNode = {
+  branchName: string;
+  indentLevel: number;
+  skipBranchingLine?: boolean;
+};
+
+function getStackNodes(args: TPrintStackArgs, context: TContext): TStackNode[] {
   const outputDeep = [
-    getUpstackExclusiveLines({ ...args, overallIndent }, context),
-    getBranchLines(args, context),
-    getDownstackExclusiveLines(args, context),
+    getUpstackExclusiveNodes(args, context),
+    [{ branchName: args.branchName, indentLevel: args.indentLevel }],
+    getDownstackExclusiveNodes(args, context),
   ];
 
-  return (args.reverse ? outputDeep.reverse().flat() : outputDeep.flat()).map(
-    (line) => {
+  return args.reverse ? outputDeep.reverse().flat() : outputDeep.flat();
+}
+
+function getStackLines(args: TPrintStackArgs, context: TContext): string[] {
+  const nodes = getStackNodes(args, context);
+  const overallIndent = nodes.reduce(
+    (max, node) => Math.max(max, node.indentLevel),
+    0
+  );
+
+  return nodes
+    .flatMap((node) => getBranchLines({ ...args, ...node }, context))
+    .map((line) => {
       if (!args.short) {
         return line;
       }
@@ -174,16 +299,15 @@ function getStackLines(args: TPrintStackArgs, context: TContext): string[] {
         .map(getLogShortColor)
         .map((c) => (replaceCircle ? c.replace('◯', '◉') : c))
         .join('')}${' '.repeat(
-        overallIndent.value * 2 + 3 - arrowIndex
+        overallIndent * 2 + 3 - arrowIndex
       )}${getLogShortColor(line.slice(arrowIndex + 1), circleIndex)}`;
-    }
-  );
+    });
 }
 
-function getDownstackExclusiveLines(
+function getDownstackExclusiveNodes(
   args: TPrintStackArgs,
   context: TContext
-): string[] {
+): TStackNode[] {
   if (context.engine.isTrunk(args.branchName)) {
     return [];
   }
@@ -195,31 +319,31 @@ function getDownstackExclusiveLines(
     }),
   ]
     .slice(-(args.steps ?? 0))
-    .map((branchName) =>
+    .map((branchName) => [
       // skip the branching line for downstack because we show 1 child per branch
-      getBranchLines({ ...args, branchName, skipBranchingLine: true }, context)
-    );
+      { branchName, indentLevel: args.indentLevel, skipBranchingLine: true },
+    ]);
 
   // opposite of the rest of these because we got the list from trunk upward
   return args.reverse ? outputDeep.flat() : outputDeep.reverse().flat();
 }
 
-function getUpstackInclusiveLines(
-  args: TPrintStackArgs & { overallIndent: { value: number } },
+function getUpstackInclusiveNodes(
+  args: TPrintStackArgs,
   context: TContext
-): string[] {
+): TStackNode[] {
   const outputDeep = [
-    getUpstackExclusiveLines(args, context),
-    getBranchLines(args, context),
+    getUpstackExclusiveNodes(args, context),
+    [{ branchName: args.branchName, indentLevel: args.indentLevel }],
   ];
 
   return args.reverse ? outputDeep.reverse().flat() : outputDeep.flat();
 }
 
-function getUpstackExclusiveLines(
-  args: TPrintStackArgs & { overallIndent: { value: number } },
+function getUpstackExclusiveNodes(
+  args: TPrintStackArgs,
   context: TContext
-): string[] {
+): TStackNode[] {
   if (args.steps === 0) {
     return [];
   }
@@ -232,7 +356,7 @@ function getUpstackExclusiveLines(
     );
   const numChildren = children.length;
   return children.flatMap((child, i) =>
-    getUpstackInclusiveLines(
+    getUpstackInclusiveNodes(
       {
         ...args,
         steps: args.steps ? args.steps - 1 : undefined,
@@ -247,7 +371,6 @@ function getUpstackExclusiveLines(
 
 function getBranchLines(
   args: TPrintStackArgs & {
-    overallIndent?: { value: number };
     skipBranchingLine?: boolean;
   },
   context: TContext
@@ -259,13 +382,6 @@ function getBranchLines(
     children.includes(context.engine.currentBranchPrecondition)
       ? 1
       : 0);
-
-  if (args.overallIndent) {
-    args.overallIndent.value = Math.max(
-      args.overallIndent.value,
-      args.indentLevel
-    );
-  }
 
   // `gt log short` case
   if (args.short) {

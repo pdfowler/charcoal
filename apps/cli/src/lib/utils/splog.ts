@@ -12,6 +12,12 @@ export type TSplog = {
   message: (msg: string) => void;
   tip: (msg: string) => void;
   page: (msg: string) => void;
+  /**
+   * Machine-readable output. Goes straight to stdout: never paged, never
+   * colored, and not silenced by --quiet, so scripts can combine a
+   * machine-readable flag with --quiet to get only the payload.
+   */
+  raw: (msg: string) => void;
 };
 
 export function composeSplog(
@@ -47,6 +53,7 @@ export function composeSplog(
             )
           )
         : () => void 0,
+    raw: (s: string) => console.log(s),
     page: (s: string) => {
       if (!opts.pager) {
         console.log(s);
